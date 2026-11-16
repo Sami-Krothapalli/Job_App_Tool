@@ -156,7 +156,16 @@ def start_submitting(conn, job_id, now):
 
     The saved time is what `attempts_on` counts for the daily cap.
     """
-    pass
+    conn.execute(
+        """
+        UPDATE jobs
+        SET status = 'submitting', substart = ?
+        WHERE id = ?
+        """,
+        (now.isoformat(), job_id),
+    )
+    # Saved before the click, so a crash right after can't cause a second application.
+    conn.commit()
 
 
 def recover_interrupted(conn):

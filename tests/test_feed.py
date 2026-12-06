@@ -94,6 +94,18 @@ def test_job_outside_the_profile_locations_is_rejected():
     assert "location" in reason.lower()
 
 
+def test_location_filter_does_not_match_inside_another_word():
+    reason = rejection_reason(
+        job(locations=["Toronto, Canada"]), JobFilters(locations=["CA"])
+    )
+
+    assert "location" in reason.lower()
+
+
+def test_blank_location_filter_entries_are_ignored():
+    assert rejection_reason(job(locations=["Tokyo"]), JobFilters(locations=[" "])) is None
+
+
 @pytest.mark.parametrize("sponsorship", ["Does Not Offer Sponsorship", "U.S. Citizenship is Required"])
 def test_jobs_without_sponsorship_are_rejected_if_you_need_it(sponsorship):
     filters = JobFilters(needs_sponsorship=True)

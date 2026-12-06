@@ -131,7 +131,7 @@ def seed(conn, jobs):
                 job["date_posted"],
             ),
         )
-        conn.commit()
+    conn.commit()
 
 
 def queued_jobs(conn, limit):
@@ -152,7 +152,6 @@ def queued_jobs(conn, limit):
         """,
         (limit,),
     ).fetchall()
-    conn.commit()
     return [dict(row) for row in rows]
 
 

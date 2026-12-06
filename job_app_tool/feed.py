@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urlsplit
 
 LISTINGS_URL = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
@@ -34,8 +35,12 @@ def is_open(job) -> bool:
 
 
 def mentions_any(locations, places) -> bool:
+    normalized_places = [place.strip() for place in places if place.strip()]
     return any(
-        place.lower() in location.lower() for location in locations for place in places
+        re.search(rf"(?<!\w){re.escape(place)}(?!\w)", location, re.IGNORECASE)
+        is not None
+        for location in locations
+        for place in normalized_places
     )
 
 
@@ -43,7 +48,9 @@ def rejection_reason(job, filters) -> str | None:
     if job["category"] not in WANTED_CATEGORIES:
         return f"category: {job['category']}"
 
-    if filters.locations and not mentions_any(job["locations"], filters.locations):
+    if any(place.strip() for place in filters.locations) and not mentions_any(
+        job["locations"], filters.locations
+    ):
         return f"location: {', '.join(job['locations'])}"
 
     if (

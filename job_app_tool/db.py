@@ -97,7 +97,7 @@ def set_status(conn, job_id, status, reason=None):
 
     Every change marks the job as not yet copied to Notion.
     """
-    conn.execute(
+    cursor = conn.execute(
         """
         UPDATE jobs 
         SET status = ?, reason = ?, notion_sync = 0
@@ -105,6 +105,8 @@ def set_status(conn, job_id, status, reason=None):
         """,
         (status, reason, job_id),
     )
+    if cursor.rowcount == 0:
+        raise KeyError(f"Unknown job id: {job_id}")
     conn.commit()
 
 
@@ -138,11 +140,14 @@ def queued_jobs(conn, limit):
     Only reads: the jobs stay queued.
     """
 
+    if limit < 0:
+        raise ValueError("limit must be non-negative")
+
     rows = conn.execute(
         """
         SELECT * FROM jobs
         WHERE status = 'queued'
-        ORDER BY date_posted
+        ORDER BY date_posted IS NULL, date_posted, id
         LIMIT ?
         """,
         (limit,),
@@ -174,7 +179,16 @@ def recover_interrupted(conn):
     A job still 'submitting' means the last run stopped mid-submission, so it
     may or may not have gone through. The reason says to check it by hand.
     """
-    pass
+    conn.execute(
+        """
+        UPDATE jobs
+        SET status = 'manual',
+            reason = 'run stopped during submission, check whether it went through',
+            notion_sync = 0
+        WHERE status = 'submitting'
+        """
+    )
+    conn.commit()
 
 
 def attempts_on(conn, day):
@@ -182,7 +196,14 @@ def attempts_on(conn, day):
 
     A failed attempt may still have reached the employer, so it counts.
     """
-    pass
+    rows = conn.execute(
+        """
+        SELECT COUNT(*) FROM jobs
+        WHERE substart IS NOT NULL AND substr(substart, 1, 10) = ?
+        """,
+        (day.isoformat(),),
+    ).fetchone()
+    return rows[0]
 
 
 def unsynced(conn):
@@ -190,19 +211,40 @@ def unsynced(conn):
 
     Skipped jobs never go to Notion.
     """
-    pass
+    rows = conn.execute(
+        """
+        SELECT * FROM jobs
+        WHERE status IN ('applied', 'manual') AND notion_sync = 0
+        ORDER BY id
+        """
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def mark_synced(conn, job_id):
     """Record that this job's latest status has been copied to Notion."""
-    pass
+    cursor = conn.execute(
+        "UPDATE jobs SET notion_sync = 1 WHERE id = ? AND status IN ('applied', 'manual')",
+        (job_id,),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"No syncable job found with id: {job_id}")
+    conn.commit()
 
 
 def record_finished_run(conn, day):
     """Remember that a run finished on `day`."""
-    pass
+    conn.execute(
+        "INSERT OR IGNORE INTO runs (day) VALUES (?)",
+        (day.isoformat(),),
+    )
+    conn.commit()
 
 
 def run_finished_on(conn, day):
     """Return True if a run finished on `day`, otherwise False."""
-    pass
+    row = conn.execute(
+        "SELECT 1 FROM runs WHERE day = ?",
+        (day.isoformat(),),
+    ).fetchone()
+    return row is not None

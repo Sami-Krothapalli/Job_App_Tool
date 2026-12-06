@@ -127,6 +127,24 @@ def test_queue_returns_the_oldest_jobs_up_to_the_limit(conn):
     assert get_job(conn, "j11")["status"] == "queued"
 
 
+def test_queue_breaks_date_ties_by_id_and_puts_unknown_dates_last(conn):
+    queued = [
+        job(id="z", date_posted=10),
+        job(id="a", date_posted=10),
+        job(id="unknown", date_posted=None),
+    ]
+    save_new_jobs(conn, queued)
+    for job_id in ("z", "a", "unknown"):
+        set_status(conn, job_id, "queued")
+
+    assert ids(queued_jobs(conn, 3)) == ["a", "z", "unknown"]
+
+
+def test_queue_rejects_negative_limit(conn):
+    with pytest.raises(ValueError, match="non-negative"):
+        queued_jobs(conn, -1)
+
+
 # start_submitting(conn, job_id, now) is written just before the submit click.
 
 
@@ -157,6 +175,14 @@ def test_recovery_leaves_other_jobs_alone(conn):
     assert get_job(conn, "abc-123")["status"] == "applied"
 
 
+def test_recovery_marks_manual_job_unsynced(conn):
+    save_new_jobs(conn, [job()])
+    start_submitting(conn, "abc-123", datetime(2026, 11, 4, 9, 0))
+    recover_interrupted(conn)
+
+    assert ids(unsynced(conn)) == ["abc-123"]
+
+
 # attempts_on(conn, day) counts submissions started that day: the daily cap.
 
 
@@ -174,6 +200,18 @@ def test_a_finished_attempt_still_counts(conn):
     set_status(conn, "abc-123", "applied")
 
     assert attempts_on(conn, date(2026, 11, 4)) == 1
+
+
+def test_attempt_count_uses_the_date_written_with_the_local_offset(conn):
+    save_new_jobs(conn, [job()])
+    start_submitting(
+        conn,
+        "abc-123",
+        datetime.fromisoformat("2026-11-04T23:30:00-05:00"),
+    )
+
+    assert attempts_on(conn, date(2026, 11, 4)) == 1
+    assert attempts_on(conn, date(2026, 11, 5)) == 0
 
 
 # unsynced(conn) lists applied and manual jobs not yet copied to Notion.
